@@ -11,7 +11,7 @@ cd x402-bookable
 npm install
 ```
 
-Requirements: Node 18+.
+Requirements: Node `^22.20.0 || >=24.5.0` (the `engines` range in `package.json`).
 
 ## 2. Configure
 

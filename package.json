@@ -1,7 +1,7 @@
 {
   "name": "x402-bookable",
   "version": "0.1.0",
-  "description": "Self-hosted Calendly with x402: salons, doctors, consultants sell appointment slots directly to agents and humans",
+  "description": "x402 paywalled appointment booking server: sell calendar slots to AI agents and humans, paid in USDC on Base or Solana",
   "type": "module",
   "license": "Apache-2.0",
   "repository": {
@@ -22,7 +22,12 @@
     "scheduling",
     "calendly",
     "booking",
-    "refundable-hold"
+    "refundable-hold",
+    "x402-paywall",
+    "express",
+    "typescript",
+    "calendar",
+    "ics"
   ],
   "main": "dist/server.js",
   "scripts": {

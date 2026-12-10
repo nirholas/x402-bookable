@@ -4,28 +4,28 @@ Operating notes for AI coding agents (Claude Code, Codex, Cursor, Copilot and ot
 
 ## What this repository is
 
-Self-hosted Calendly with x402: salons, doctors, consultants sell appointment slots directly to agents and humans
+x402-bookable is a self-hosted appointment booking server (TypeScript, Express) that sells open calendar slots to agents and humans over x402, paid in USDC on Base or Solana. The shipped `config/services.json` is a demo provider.
 
 - Homepage: https://nirholas.github.io/x402-bookable/
 - Source: https://github.com/nirholas/x402-bookable
-- Primary language: TypeScript
+- Primary language: TypeScript (ESM, Node `^22.20.0 || >=24.5.0`)
 - License: Apache License 2.0 (see the LICENSE file)
 
 ## Repository layout
 
-- `config/`
-- `docs/`
-- `examples/`
-- `public/`
-- `src/`
-- `README.md`
-- `LICENSE`
-- `package.json`
+- `src/server.ts`: Express app, paid route table (`GET /slots` $0.001, `POST /appointments` $0.01), free routes, error mapping.
+- `src/payments.ts`: dual-rail x402 paywall with one facilitator per rail. Verifies first and settles only after the handler returns 2xx; `res.locals.x402Rollback` undoes a booking if settlement then fails.
+- `src/service.ts`: slot grid, `bookAppointment`, `cancel`, `getAppointment`, ledger entries. `src/sign.ts`: HMAC-SHA256 over canonical JSON. `src/store.ts`: JSON files in `DATA_DIR`. `src/ics.ts`: calendar invite. `src/checkout.ts`: optional Solana browser checkout route.
+- `config/services.json`: provider, hours, services, booking window, cancellation policy.
+- `public/`: files served by the app (`.well-known/x402`, `openapi.json`, checkout page). `docs/`: the GitHub Pages site (legacy build from `main:/docs`). Separate from `public/`.
+- `examples/`, `plugins/`, `.claude-plugin/`: client, MCP and curl examples, Claude Code plugin. `vendor/bigint-buffer`: patched dependency used via an npm override.
+- `skill.md`, `openapi.json`, `llms.txt`, `llms-full.txt` at the root are agent-facing contracts. `llms-full.txt` is the README up to `## Star History`; regenerate it after editing the README.
 
 ## Setup
 
 ```bash
 npm install
+npm run dev     # http://localhost:4022, no configuration needed
 ```
 
 ## Commands
@@ -33,10 +33,17 @@ npm install
 | Task | Command |
 |---|---|
 | dev | `npm run dev` |
-| start | `npm start` |
 | build | `npm run build` |
+| start | `npm start` |
+| agent flow | `PRIVATE_KEY=0x... npm run client` |
 
-Run the test and lint commands above before you consider a change finished. If a command fails on code you did not touch, say so in your report instead of silently skipping it.
+There is no test suite and no `typecheck` script. Run `npm run build` (tsc) before you consider a change finished. If a command fails on code you did not touch, say so in your report instead of silently skipping it.
+
+## Gotchas
+
+- `SIGNING_SECRET` has a public default and cancel tokens derive from it (`src/sign.ts`, `src/service.ts`). Never ship without setting it.
+- Video meeting links are `meetingLinkBase/<appointmentId>` with a placeholder base unless `meetingLinkBase` is configured.
+- `SOLANA_NETWORK` flips to devnet only when it equals `devnet`; anything else is Solana mainnet.
 
 ## Conventions
 
