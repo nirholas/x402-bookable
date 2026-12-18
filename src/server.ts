@@ -1,16 +1,16 @@
 import "dotenv/config";
+import { readFileSync } from "node:fs";
 import express from "express";
 import { CHECKOUT_PATH, mountSolanaCheckout } from "./checkout.js";
 import {
-  EVM_NETWORK,
-  EVM_PAY_TO,
-  SOLANA_NETWORK,
-  SOLANA_PAY_TO,
   USING_DEFAULT_PAY_TO,
+  facilitatorUrl,
   paywall,
   railSummary,
+  rails,
   type RouteMap,
 } from "./payments.js";
+import { liveManifest, networkLabel } from "./x402.js";
 import { ROUTE_SCHEMAS } from "./schemas.js";
 import {
   BookingError,
@@ -19,6 +19,7 @@ import {
   config,
   getAppointment,
   getSlots,
+  releaseAppointment,
 } from "./service.js";
 
 const PORT = Number(process.env.PORT || 4022);
@@ -70,6 +71,12 @@ app.use(
 // Solana browser checkout for public/index.html (EVM needs no server help).
 const solanaCheckout = await mountSolanaCheckout(app);
 app.use(paywall(routes, { baseUrl: process.env.PUBLIC_BASE_URL }));
+// Discovery manifest with the live rails (networks, payTo, facilitator) —
+// registered before express.static so the static file is only the template.
+const manifest = JSON.parse(readFileSync("public/.well-known/x402", "utf8")) as Record<string, unknown>;
+app.get("/.well-known/x402", async (_req, res) => {
+  res.type("application/json").send(JSON.stringify(await liveManifest(manifest), null, 2));
+});
 app.use(
   express.static("public", {
     setHeaders: (res, p) => {
@@ -93,10 +100,10 @@ app.get("/services", (_req, res) => {
     prices: PRICES,
     services: config.services,
     payment: {
-      rails: [
-        { rail: "evm", network: EVM_NETWORK, asset: "USDC", payTo: EVM_PAY_TO },
-        { rail: "solana", network: SOLANA_NETWORK, asset: "USDC", payTo: SOLANA_PAY_TO },
-      ],
+      protocol: "x402",
+      x402Version: 2,
+      facilitator: facilitatorUrl(),
+      rails: rails().map((r) => ({ ...r, label: networkLabel(r.network) })),
     },
   });
 });
@@ -121,14 +128,10 @@ app.post("/appointments", (req, res) => {
   try {
     const payer = req.header("x-payer-address") ?? res.locals.x402?.payer ?? req.body?.payerWallet;
     const confirmation = bookAppointment({ ...req.body, payerWallet: payer });
-    // If settlement fails after this point, free the slot again.
-    res.locals.x402Rollback = () => {
-      try {
-        cancel(confirmation.appointmentId, confirmation.cancelToken);
-      } catch {
-        /* already gone */
-      }
-    };
+    // If settlement fails after this point, free the slot again. This removes
+    // the booking and its hold entry outright: going through `cancel` would
+    // leave a signed refund or forfeit entry for a hold that was never paid.
+    res.locals.x402Rollback = () => releaseAppointment(confirmation.appointmentId);
     res.json(confirmation);
   } catch (err) {
     handleError(err, res);

@@ -304,6 +304,14 @@ export function cancel(appointmentId: string, cancelToken: string | undefined) {
   return { ...record, signature: sign(record) };
 }
 
+/**
+ * Undo a booking whose payment did not settle (the paywall's rollback). Unlike
+ * `cancel`, this writes no refund or forfeit entry: no hold was ever paid.
+ */
+export function releaseAppointment(appointmentId: string): void {
+  store.removeAppointment(appointmentId);
+}
+
 /** Free GET /appointments/:id lookup (requires cancelToken). */
 export function getAppointment(appointmentId: string, cancelToken: string | undefined) {
   const a = store.getAppointment(appointmentId);

@@ -28,7 +28,7 @@ The server runs with no `.env`, using the x402 Suite's public receive addresses.
 See the paywall with no wallet:
 
 ```bash
-curl -s "http://localhost:4022/slots" | jq '.accepts[] | {network, payTo, asset, maxAmountRequired}'
+curl -s "http://localhost:4022/slots" | jq '.accepts[] | {network, payTo, asset, amount}'
 # HTTP 402, one entry per rail
 ```
 
@@ -54,16 +54,16 @@ Full reference: [docs/api.md](docs/api.md), [openapi.json](openapi.json).
 
 ## What the 402 asks for
 
-The paid routes answer HTTP 402 with an `accepts` array holding both rails. Scheme is `exact`, `maxTimeoutSeconds` is 300, and the amount is the price in USDC base units (6 decimals): `1000` for slots, `10000` for a booking.
+The paid routes answer HTTP 402 with the x402 v2 `PaymentRequired` object in the base64 `PAYMENT-REQUIRED` header and as the JSON body: `x402Version: 2`, a `resource` object, and an `accepts` array holding both rails. Scheme is `exact`, networks are CAIP-2 ids, `maxTimeoutSeconds` is 300, and `amount` is the price in USDC atomic units (6 decimals): `1000` for slots, `10000` for a booking. Pay by retrying with `PAYMENT-SIGNATURE`; the receipt comes back in `PAYMENT-RESPONSE`. A v1 `X-PAYMENT` payload gets a 402 asking for `PAYMENT-SIGNATURE`.
 
-| Rail | Network (default) | Facilitator (default) |
-|------|-------------------|-----------------------|
-| EVM | `base-sepolia` (`NETWORK=base` for mainnet) | `https://x402.org/facilitator` (`FACILITATOR_URL`) |
-| Solana | **`solana` mainnet** (`SOLANA_NETWORK=devnet` for `solana-devnet`) | `https://facilitator.payai.network` (`SOLANA_FACILITATOR_URL`) |
+| Rail | Network (default) | Override |
+|------|-------------------|----------|
+| EVM | `eip155:84532` Base Sepolia | `NETWORK=base` for `eip155:8453` (Base) |
+| Solana | `solana:EtWTRABZaYq6iMfeYKouRu166VU2xqa1` Solana Devnet (follows `NETWORK`) | `SOLANA_NETWORK` (`devnet`, `mainnet-beta` or a CAIP-2 id) |
 
-The two rails use separate facilitators because the code assumes no single public facilitator settles both. The x402.org facilitator lists only test networks at its `/supported` endpoint, so for Base mainnet set `FACILITATOR_URL` to one that lists `base`. The Solana rail defaults to mainnet while the Base rail defaults to a testnet: set `SOLANA_NETWORK=devnet` for a fully-test setup, or the 402 will quote real Solana USDC.
+Both rails default to testnets: Solana follows the Base side unless `SOLANA_NETWORK` is set (Devnet next to Base Sepolia, mainnet next to Base). One facilitator verifies and settles both rails: `https://x402.org/facilitator` on testnets (it lists only test networks) and `https://facilitator.payai.network` on mainnet, unless `FACILITATOR_URL` is set. At startup the server reads the facilitator's `/supported` list and leaves out any rail it cannot settle; the Solana entry carries the facilitator's `extra.feePayer`, so buyers need USDC but no SOL.
 
-The paywall verifies the payment first and settles only after the handler returns a 2xx. A booking that fails (`SLOT_TAKEN`, `OUTSIDE_HOURS`, missing `name`) therefore never charges the payer, and if settlement fails after a booking was committed the slot is released again.
+The paywall verifies the payment first and settles only after the handler returns a 2xx. A booking that fails (`SLOT_TAKEN`, `OUTSIDE_HOURS`, missing `name`) therefore never charges the payer, and if settlement fails after a booking was committed the booking and its hold entry are removed, so the slot is free again and the ledger shows no hold, refund or forfeit for money that never moved.
 
 ## Configuration
 
@@ -73,9 +73,9 @@ Full list: [.env.example](.env.example).
 |-----|---------|--------|
 | `PORT` | `4022` | Listen port |
 | `PAY_TO_ADDRESS`, `SOLANA_PAY_TO_ADDRESS` | suite addresses | Where USDC is paid. The server prints a note while the defaults are active. |
-| `NETWORK`, `SOLANA_NETWORK` | `base-sepolia`, mainnet | Chains for each rail |
-| `FACILITATOR_URL`, `SOLANA_FACILITATOR_URL` | x402.org, PayAI | Per-rail verify and settle |
-| `SOLANA_RPC_URL` | public RPC for the chosen network | Advertised to Solana clients and used by the browser checkout |
+| `NETWORK`, `SOLANA_NETWORK` | `base-sepolia`; Solana follows (`devnet` with Base Sepolia, mainnet with Base) | Chains for each rail (v1 names or CAIP-2 ids; sent to buyers as CAIP-2) |
+| `FACILITATOR_URL` | x402.org on testnets, PayAI on mainnet | One facilitator verifies and settles both rails |
+| `SOLANA_RPC_URL`, `SOLANA_DEVNET_RPC_URL` | public Solana mainnet / Devnet RPC | RPCs the browser checkout uses to build the Solana transfer |
 | `SIGNING_SECRET` | a public development string | HMAC key for confirmations, cancellations and cancel tokens. **Set it in production.** |
 | `SERVICES_CONFIG` | `config/services.json` | Provider profile, hours, services, booking window, cancellation policy |
 | `DATA_DIR` | `data` | Where `appointments.json` and `ledger.json` are written |
@@ -99,7 +99,7 @@ State is two JSON files, so run one instance per data directory. Opening hours a
 
 - [skill.md](skill.md) is the agent-facing description: endpoints, prices, schemas, both rails.
 - [/.well-known/x402](public/.well-known/x402) is the discovery manifest served by the app, indexable by [x402scan.com](https://x402scan.com), the x402 Bazaar and [agentic.market](https://agentic.market).
-- [examples/mcp-tool.md](examples/mcp-tool.md) wraps the endpoints as Claude tools. [examples/agent-client.ts](examples/agent-client.ts) is the pay, slots, book, cancel loop using `x402-fetch`.
+- [examples/mcp-tool.md](examples/mcp-tool.md) wraps the endpoints as Claude tools. [examples/agent-client.ts](examples/agent-client.ts) is the pay, slots, book, cancel loop using `@x402/fetch`.
 - `plugins/x402-bookable` packages it as a Claude Code plugin. More: [docs/agents.md](docs/agents.md), [docs/tutorial.md](docs/tutorial.md), [examples/curl.md](examples/curl.md).
 
 ## FAQ
@@ -110,7 +110,7 @@ A small Express server that publishes a provider's open appointment slots behind
 
 ### Which networks, asset and facilitator does it use?
 
-USDC on Base (`base-sepolia` by default) through `https://x402.org/facilitator`, and USDC on Solana (mainnet by default, `solana-devnet` with `SOLANA_NETWORK=devnet`) through `https://facilitator.payai.network`. Both facilitator URLs are overridable.
+USDC on Base (Base Sepolia, `eip155:84532`, by default) and USDC on Solana (Devnet by default, because Solana follows `NETWORK`; mainnet with `NETWORK=base`). One facilitator settles both: `https://x402.org/facilitator` on testnets, `https://facilitator.payai.network` on mainnet, or `FACILITATOR_URL`.
 
 ### Is the booking charged if the slot is already taken?
 

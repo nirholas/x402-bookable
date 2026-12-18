@@ -1,5 +1,5 @@
 {
-  "x402Version": 1,
+  "x402Version": 2,
   "name": "x402-bookable",
   "description": "Self-hosted Calendly with x402: salons, doctors, consultants sell appointment slots directly to agents and humans",
   "resources": [
@@ -7,7 +7,7 @@
       "resource": "GET /slots",
       "description": "Bookable start times per service across the booking window. Each slot states date, time and endsAt. Filter with ?service=ID&date=YYYY-MM-DD&days=N.",
       "price": "$0.001",
-      "network": "base-sepolia",
+      "network": "eip155:84532",
       "asset": "USDC",
       "outputSchema": {
         "type": "object",
@@ -75,26 +75,26 @@
         }
       },
       "networks": [
-        "base-sepolia",
-        "solana"
+        "eip155:84532",
+        "solana:EtWTRABZaYq6iMfeYKouRu166VU2xqa1"
       ],
       "accepts": [
         {
           "scheme": "exact",
-          "network": "base-sepolia",
+          "network": "eip155:84532",
           "asset": "0x036CbD53842c5426634e7929541eC2318f3dCF7e",
           "assetSymbol": "USDC",
           "payTo": "0x40252CFDF8B20Ed757D61ff157719F33Ec332402",
-          "maxAmountRequired": "1000",
+          "amount": "1000",
           "mimeType": "application/json"
         },
         {
           "scheme": "exact",
-          "network": "solana",
-          "asset": "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v",
+          "network": "solana:EtWTRABZaYq6iMfeYKouRu166VU2xqa1",
+          "asset": "4zMMC9srt5Ri5X14GAgXhaHii3GnPAEERYPJgZJDncDU",
           "assetSymbol": "USDC",
           "payTo": "WwwuGbqHrwF5RG89KhUbmRWEvjnRH9k5kVM5p7T3WwW",
-          "maxAmountRequired": "1000",
+          "amount": "1000",
           "mimeType": "application/json"
         }
       ]
@@ -103,7 +103,7 @@
       "resource": "POST /appointments",
       "description": "Book an appointment with a $0.01 refundable hold. Body: {service, date, time, name, email?, notes?}. Returns the confirmed appointment, meeting link, cancel policy, cancelToken, ledger entry, HMAC signature, and a base64 ICS calendar invite — all in the 200 response.",
       "price": "$0.01",
-      "network": "base-sepolia",
+      "network": "eip155:84532",
       "asset": "USDC",
       "outputSchema": {
         "type": "object",
@@ -161,26 +161,26 @@
         }
       },
       "networks": [
-        "base-sepolia",
-        "solana"
+        "eip155:84532",
+        "solana:EtWTRABZaYq6iMfeYKouRu166VU2xqa1"
       ],
       "accepts": [
         {
           "scheme": "exact",
-          "network": "base-sepolia",
+          "network": "eip155:84532",
           "asset": "0x036CbD53842c5426634e7929541eC2318f3dCF7e",
           "assetSymbol": "USDC",
           "payTo": "0x40252CFDF8B20Ed757D61ff157719F33Ec332402",
-          "maxAmountRequired": "10000",
+          "amount": "10000",
           "mimeType": "application/json"
         },
         {
           "scheme": "exact",
-          "network": "solana",
-          "asset": "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v",
+          "network": "solana:EtWTRABZaYq6iMfeYKouRu166VU2xqa1",
+          "asset": "4zMMC9srt5Ri5X14GAgXhaHii3GnPAEERYPJgZJDncDU",
           "assetSymbol": "USDC",
           "payTo": "WwwuGbqHrwF5RG89KhUbmRWEvjnRH9k5kVM5p7T3WwW",
-          "maxAmountRequired": "10000",
+          "amount": "10000",
           "mimeType": "application/json"
         }
       ]
@@ -207,25 +207,23 @@
   "payment": {
     "protocol": "x402",
     "summary": "Pay in USDC on Base or Solana — your client picks the rail.",
-    "note": "Facilitators are per-rail — no public facilitator settles both chains.",
+    "note": "One facilitator verifies and settles both rails: x402.org on testnets (the default: Base Sepolia + Solana Devnet), PayAI on mainnet, or FACILITATOR_URL. The live rails are served at this URL.",
     "rails": [
       {
         "rail": "evm",
-        "network": "base-sepolia",
-        "mainnet": "base",
+        "network": "eip155:84532",
+        "mainnet": "eip155:8453",
         "asset": "USDC",
         "payTo": "0x40252CFDF8B20Ed757D61ff157719F33Ec332402",
-        "facilitator": "https://x402.org/facilitator",
         "signing": "EIP-3009 transferWithAuthorization"
       },
       {
         "rail": "solana",
-        "network": "solana",
-        "devnet": "solana-devnet",
+        "network": "solana:EtWTRABZaYq6iMfeYKouRu166VU2xqa1",
         "asset": "USDC",
         "payTo": "WwwuGbqHrwF5RG89KhUbmRWEvjnRH9k5kVM5p7T3WwW",
-        "facilitator": "https://facilitator.payai.network",
-        "signing": "SPL transferChecked"
+        "signing": "SPL transferChecked",
+        "mainnet": "solana:5eykt4UsFv8P8NJdTREpY1vzqKqZKvdp"
       }
     ]
   }

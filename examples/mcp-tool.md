@@ -1,13 +1,13 @@
 # Exposing x402-bookable as an MCP tool for Claude
 
 Model Context Protocol (MCP) lets Claude call this booking server as a native
-tool. The pattern: an MCP server wraps the paid endpoints with `x402-fetch`, so
+tool. The pattern: an MCP server wraps the paid endpoints with `@x402/fetch`, so
 every tool call pays automatically from the agent's wallet.
 
 The server quotes both rails in every 402 (USDC on Base and USDC on Solana);
-`x402-fetch` settles the Base entry. To have the MCP server pay on Solana
-instead, swap the wrapper for your own Solana signer — see
-[`agent-client.ts`](agent-client.ts) for the exact envelope.
+the client below signs the Base entry. To have the MCP server pay on Solana
+instead, register `ExactSvmScheme` from `@x402/svm/exact/client` for
+`"solana:*"` on the same `x402Client` — see [`agent-client.ts`](agent-client.ts).
 
 ## Minimal MCP server (`mcp-server.ts`)
 
@@ -15,12 +15,14 @@ instead, swap the wrapper for your own Solana signer — see
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
 import { z } from "zod";
-import { wrapFetchWithPayment } from "x402-fetch";
+import { x402Client, wrapFetchWithPayment } from "@x402/fetch";
+import { ExactEvmScheme } from "@x402/evm/exact/client";
 import { privateKeyToAccount } from "viem/accounts";
 
 const BASE_URL = process.env.BOOKABLE_URL ?? "http://localhost:4022";
 const account = privateKeyToAccount(process.env.PRIVATE_KEY as `0x${string}`);
-const payFetch = wrapFetchWithPayment(fetch, account);
+const client = new x402Client().register("eip155:*", new ExactEvmScheme(account));
+const payFetch = wrapFetchWithPayment(fetch, client);
 
 const server = new McpServer({ name: "bookable", version: "0.1.0" });
 
@@ -86,7 +88,7 @@ server.tool(
 await server.connect(new StdioServerTransport());
 ```
 
-Dependencies: `npm i @modelcontextprotocol/sdk x402-fetch viem zod`
+Dependencies: `npm i @modelcontextprotocol/sdk @x402/fetch @x402/evm viem zod`
 
 Questions: **nichxbt@gmail.com**
 
@@ -100,7 +102,7 @@ Questions: **nichxbt@gmail.com**
       "args": ["tsx", "/path/to/mcp-server.ts"],
       "env": {
         "BOOKABLE_URL": "http://localhost:4022",
-        "PRIVATE_KEY": "0x...funded base-sepolia key"
+        "PRIVATE_KEY": "0x...funded Base Sepolia key"
       }
     }
   }
@@ -114,7 +116,20 @@ calendar invite.
 
 ## Spending safety
 
-Give the MCP wallet a small, dedicated balance. `wrapFetchWithPayment` accepts a
-`maxValue` (base units) to hard-cap what a single call may spend; combine with
-per-session budgets in your agent framework. Because settlement is deferred until
+Give the MCP wallet a small, dedicated balance, and cap what the server may
+sign. The hook runs before every payment is created and sees the price the
+server asked for (v2 receipts carry no amount, so cap before signing):
+
+```ts
+let spent = 0n;
+const CAP = 100_000n; // $0.10 in USDC atomic units (6 decimals)
+
+client.onBeforePaymentCreation(async ({ selectedRequirements }) => {
+  const amount = BigInt(selectedRequirements.amount);
+  if (spent + amount > CAP) return { abort: true, reason: "x402 spend cap reached" };
+  spent += amount;
+});
+```
+
+Combine it with per-session budgets in your agent framework. Because settlement is deferred until
 the route returns `2xx`, a rejected booking never draws down that budget.

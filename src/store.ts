@@ -52,6 +52,18 @@ export class Store {
     save(APPOINTMENTS_FILE, this.appointments);
   }
 
+  /**
+   * Drop an appointment and its ledger entries entirely. Only for undoing a
+   * booking whose payment never settled: nothing was paid, so nothing is
+   * recorded as held, refunded or forfeited.
+   */
+  removeAppointment(id: string): void {
+    this.appointments = this.appointments.filter((a) => a.appointmentId !== id);
+    this.ledger = this.ledger.filter((e) => e.appointmentId !== id);
+    save(APPOINTMENTS_FILE, this.appointments);
+    save(LEDGER_FILE, this.ledger);
+  }
+
   addLedgerEntry(e: LedgerEntry): void {
     this.ledger.push(e);
     save(LEDGER_FILE, this.ledger);

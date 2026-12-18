@@ -9,31 +9,38 @@
  * Usage:
  *   PRIVATE_KEY=0x... BASE_URL=http://localhost:4022 npx tsx examples/agent-client.ts
  *
- * The wallet needs base-sepolia USDC — faucet: https://faucet.circle.com
+ * The wallet needs Base Sepolia USDC — faucet: https://faucet.circle.com
  *
  * ── Which rail? ────────────────────────────────────────────────────────────
- * Every 402 from this server carries BOTH rails in `accepts`:
- *   [0] network "base-sepolia" | "base"    USDC via EIP-3009 transferWithAuthorization
- *   [1] network "solana" | "solana-devnet" USDC via SPL transferChecked
- * `x402-fetch` (used below) picks the EVM entry automatically. The Solana
+ * Every 402 from this server (x402 v2) carries BOTH rails in `accepts`, in the
+ * base64 `PAYMENT-REQUIRED` header and in the JSON body:
+ *   [0] network "eip155:84532" (Base Sepolia) | "eip155:8453" (Base)
+ *       USDC via EIP-3009 transferWithAuthorization
+ *   [1] network "solana:EtWTRABZaYq6iMfeYKouRu166VU2xqa1" (Devnet) | "solana:5eykt4Us…" (mainnet)
+ *       USDC via SPL transferChecked
+ * The official `@x402/fetch` client (used below) signs for whichever rail it
+ * has a signer registered for and retries with `PAYMENT-SIGNATURE`. The Solana
  * alternative is at the bottom of this file.
  */
-import { wrapFetchWithPayment, decodeXPaymentResponse } from "x402-fetch";
+import { decodePaymentResponseHeader } from "@x402/core/http";
+import { ExactEvmScheme } from "@x402/evm/exact/client";
+import { wrapFetchWithPayment, x402Client } from "@x402/fetch";
 import { privateKeyToAccount } from "viem/accounts";
 
 const BASE_URL = process.env.BASE_URL ?? "http://localhost:4022";
 const pk = process.env.PRIVATE_KEY;
 if (!pk) {
-  console.error("Set PRIVATE_KEY to a funded base-sepolia key (https://faucet.circle.com)");
+  console.error("Set PRIVATE_KEY to a funded Base Sepolia key (https://faucet.circle.com)");
   process.exit(1);
 }
 
 const account = privateKeyToAccount(pk as `0x${string}`);
-const payFetch = wrapFetchWithPayment(fetch, account);
+const client = new x402Client().register("eip155:*", new ExactEvmScheme(account));
+const payFetch = wrapFetchWithPayment(fetch, client);
 
 function receipt(res: Response): unknown {
-  const header = res.headers.get("x-payment-response");
-  return header ? decodeXPaymentResponse(header) : null;
+  const header = res.headers.get("PAYMENT-RESPONSE");
+  return header ? decodePaymentResponseHeader(header) : null;
 }
 
 // 1. free discovery
@@ -79,7 +86,7 @@ console.log("\n=== CONFIRMATION ARTIFACT ===");
 console.log(
   JSON.stringify({ ...confirmation, ics: `${confirmation.ics.slice(0, 40)}...` }, null, 2),
 );
-console.log("\nX-PAYMENT-RESPONSE settlement receipt:");
+console.log("\nPAYMENT-RESPONSE settlement receipt:");
 console.log(receipt(bookRes));
 console.log("\nICS invite decodes to:\n");
 console.log(
@@ -101,45 +108,40 @@ console.log(JSON.stringify(cancellation, null, 2));
 // Paying on the SOLANA rail instead
 // ─────────────────────────────────────────────────────────────────────────────
 //
-// `x402-fetch` signs the EVM entry. To settle in USDC on Solana, read the same
-// 402 body and act on the `solana` entry:
+// The same 402 also carries a Solana entry, for example on Devnet:
 //
-//   const res = await fetch(`${BASE_URL}/slots`);
-//   const { accepts } = await res.json();
-//   const sol = accepts.find((a) => a.network.startsWith("solana"));
-//   // sol = { scheme: "exact", network: "solana",
-//   //         asset: "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v",   // USDC mint
-//   //         payTo: "WwwuGbqHrwF5RG89KhUbmRWEvjnRH9k5kVM5p7T3WwW",
-//   //         maxAmountRequired: "1000",                               // 0.001 USDC, 6dp
-//   //         extra: { rpcUrl: "https://api.mainnet-beta.solana.com" } }
+//   { scheme: "exact",
+//     network: "solana:EtWTRABZaYq6iMfeYKouRu166VU2xqa1",
+//     amount: "1000",                                             // 0.001 USDC, 6dp
+//     asset: "4zMMC9srt5Ri5X14GAgXhaHii3GnPAEERYPJgZJDncDU",      // USDC mint
+//     payTo: "WwwuGbqHrwF5RG89KhUbmRWEvjnRH9k5kVM5p7T3WwW",
+//     extra: { feePayer: "<the facilitator's fee payer>" } }
 //
-// Build an SPL `transferChecked` of `maxAmountRequired` units of `asset` to
-// `payTo`, sign it with your Solana keypair, then base64 the x402 envelope into
-// `X-PAYMENT` and retry. This server also mounts the checkout helper that does
-// the building for you (the same one the browser modal uses):
+// Register the official SVM scheme next to (or instead of) the EVM one; the
+// client picks whichever rail it has a signer for. The facilitator's fee payer
+// covers the SOL network fee, so the buyer needs USDC only. One facilitator
+// verifies and settles both rails.
 //
-//   const prep = await fetch(`${BASE_URL}/api/x402-checkout?action=prepare`, {
-//     method: "POST",
-//     headers: { "content-type": "application/json" },
-//     body: JSON.stringify({ accept: sol, buyer: myPublicKey }),
-//   }).then((r) => r.json());
-//   const signedTxBase64 = await signWithYourWallet(prep.transaction);
-//   const { payment } = await fetch(`${BASE_URL}/api/x402-checkout?action=encode`, {
-//     method: "POST",
-//     headers: { "content-type": "application/json" },
-//     body: JSON.stringify({ accept: sol, signedTxBase64, resourceUrl: sol.resource }),
-//   }).then((r) => r.json());
-//   const paid = await fetch(`${BASE_URL}/slots`, { headers: { "X-PAYMENT": payment } });
+//   import { ExactSvmScheme } from "@x402/svm/exact/client";
+//   import { createKeyPairSignerFromBytes } from "@solana/kit";
+//   import { base58 } from "@scure/base";
 //
-// The 200 body and the `X-PAYMENT-RESPONSE` receipt are identical in shape on
+//   const signer = await createKeyPairSignerFromBytes(base58.decode(process.env.SOLANA_PRIVATE_KEY!));
+//   const client = new x402Client().register("solana:*", new ExactSvmScheme(signer));
+//   const payFetch = wrapFetchWithPayment(fetch, client);
+//
+// Browser clients can reuse the checkout helper this server mounts at
+// `POST /api/x402-checkout?action=prepare` (build the transaction) and
+// `?action=encode` (wrap the signed transaction into the payment header).
+// The 200 body and the `PAYMENT-RESPONSE` receipt are identical in shape on
 // both rails — only `network` and the transaction identifier differ.
 //
 // ── Raw dual-rail 402, for reference ────────────────────────────────────────
 //
 //   $ curl -s http://localhost:4022/slots | jq '.accepts[] | {network, payTo, asset}'
-//   { "network": "base-sepolia",
+//   { "network": "eip155:84532",
 //     "payTo": "0x40252CFDF8B20Ed757D61ff157719F33Ec332402",
 //     "asset": "0x036CbD53842c5426634e7929541eC2318f3dCF7e" }
-//   { "network": "solana",
+//   { "network": "solana:EtWTRABZaYq6iMfeYKouRu166VU2xqa1",
 //     "payTo": "WwwuGbqHrwF5RG89KhUbmRWEvjnRH9k5kVM5p7T3WwW",
-//     "asset": "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v" }
+//     "asset": "4zMMC9srt5Ri5X14GAgXhaHii3GnPAEERYPJgZJDncDU" }

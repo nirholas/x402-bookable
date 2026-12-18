@@ -14,8 +14,9 @@ x402-bookable is a self-hosted appointment booking server (TypeScript, Express) 
 ## Repository layout
 
 - `src/server.ts`: Express app, paid route table (`GET /slots` $0.001, `POST /appointments` $0.01), free routes, error mapping.
-- `src/payments.ts`: dual-rail x402 paywall with one facilitator per rail. Verifies first and settles only after the handler returns 2xx; `res.locals.x402Rollback` undoes a booking if settlement then fails.
-- `src/service.ts`: slot grid, `bookAppointment`, `cancel`, `getAppointment`, ledger entries. `src/sign.ts`: HMAC-SHA256 over canonical JSON. `src/store.ts`: JSON files in `DATA_DIR`. `src/ics.ts`: calendar invite. `src/checkout.ts`: optional Solana browser checkout route.
+- `src/payments.ts`: dual-rail x402 v2 paywall; one facilitator settles both rails. Verifies first and settles only after the handler returns 2xx; `res.locals.x402Rollback` (`releaseAppointment`) removes a booking and its hold entry if settlement then fails.
+- `src/x402.ts`: shared x402 v2 protocol layer (headers, CAIP-2 networks, facilitator, Bazaar extension); copied verbatim across the suite, do not edit here.
+- `src/service.ts`: slot grid, `bookAppointment`, `cancel`, `releaseAppointment`, `getAppointment`, ledger entries. `src/sign.ts`: HMAC-SHA256 over canonical JSON. `src/store.ts`: JSON files in `DATA_DIR`. `src/ics.ts`: calendar invite. `src/checkout.ts`: optional Solana browser checkout route.
 - `config/services.json`: provider, hours, services, booking window, cancellation policy.
 - `public/`: files served by the app (`.well-known/x402`, `openapi.json`, checkout page). `docs/`: the GitHub Pages site (legacy build from `main:/docs`). Separate from `public/`.
 - `examples/`, `plugins/`, `.claude-plugin/`: client, MCP and curl examples, Claude Code plugin. `vendor/bigint-buffer`: patched dependency used via an npm override.
@@ -43,7 +44,7 @@ There is no test suite and no `typecheck` script. Run `npm run build` (tsc) befo
 
 - `SIGNING_SECRET` has a public default and cancel tokens derive from it (`src/sign.ts`, `src/service.ts`). Never ship without setting it.
 - Video meeting links are `meetingLinkBase/<appointmentId>` with a placeholder base unless `meetingLinkBase` is configured.
-- `SOLANA_NETWORK` flips to devnet only when it equals `devnet`; anything else is Solana mainnet.
+- `SOLANA_NETWORK` follows `NETWORK` when unset (Devnet with `base-sepolia`, mainnet with `base`), so both rails default to testnets.
 
 ## Conventions
 
